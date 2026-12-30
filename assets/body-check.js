@@ -65,11 +65,11 @@ async function verify(bytes, expected) {
 
 // A full navigation resets the dashboard's global scripts. Consume the already
 // checked public snapshot once, avoiding a second request racing a newer push.
-export function reloadWithFeed({sha, text, warning}) {
+export function reloadWithFeed({sha, text, warning}, bridge = null) {
   const key = 'body-check:' + crypto.randomUUID();
   sessionStorage.setItem(key, text);
   try {
-    history.replaceState({bodyCheck:{key, sha, fallback:!!warning, retryAt}}, '');
+    history.replaceState({bodyCheck:{key, sha, fallback:!!warning, retryAt, bridge}}, '');
     location.reload();
   } catch (error) {
     sessionStorage.removeItem(key);

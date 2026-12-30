@@ -2,6 +2,21 @@
 <html lang="th">
 <head>
   <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <script>
+    // Clear the fragment before loading the dashboard or its dependencies.
+    function takePairing() {
+      if (!location.hash.startsWith('#pair=')) return null;
+      const value = location.hash.slice(6);
+      history.replaceState(history.state, '', location.pathname + location.search);
+      return window === top && isSecureContext && /^[a-f0-9]{64}$/.test(value) ? value : '';
+    }
+    let pairing = takePairing();
+    function capturePairing() {
+      pairing = takePairing() ?? pairing;
+    }
+    window.addEventListener('hashchange', capturePairing);
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Jacky Body Tracker</title>
   <style>body{margin:0;background:#f6f8fb;color:#172033;font:16px system-ui,sans-serif}main{min-height:100vh;display:grid;place-items:center;text-align:center;padding:24px}p{color:#667085}</style>
@@ -9,8 +24,11 @@
 <body>
   <main><div><strong>กำลังเปิด Jacky Body Tracker…</strong><p>โหลดข้อมูลประวัติการสแกน</p></div></main>
   <script type="module">
-    import { mergeScans, readFeeds, chooseFeed, reloadWithFeed } from './assets/body-check.js?v=20261230-3';
-    const assetVersion = '20261230-body-check-v2';
+    import { mergeScans, readFeeds, chooseFeed, reloadWithFeed } from './assets/body-check.js?v=20261230-4';
+    import { startBridge } from './assets/body-bridge.js?v=2';
+    if (window !== top || location.hash.startsWith('#pair=')) throw new Error('Open dashboard directly');
+    const previous = history.state?.bodyCheck;
+    const assetVersion = '20261230-body-check-v3';
     const files=["assets/source/page-000.html","assets/source/page-001.html","assets/source/page-002.html","assets/source/page-003.html","assets/source/page-004.html","assets/source/page-025.html","assets/source/page-026.html","assets/source/page-005.html","assets/source/page-006.html","assets/source/page-007.html","assets/source/page-008.html","assets/source/page-009.html","assets/source/page-010.html","assets/source/page-011.html","assets/source/page-012.html","assets/source/page-013.html","assets/source/page-014.html","assets/source/page-015.html","assets/source/page-016.html","assets/source/page-017.html","assets/source/page-018.html","assets/source/page-019.html","assets/source/page-020.html","assets/source/page-021.html","assets/source/page-022.html","assets/source/page-023.html","assets/source/page-024.html"];
     const upload = new URLSearchParams(location.search).getAll('bodycheck');
     let serverTime;
@@ -69,13 +87,16 @@
       // document.open clears listeners. Refresh the legacy dashboard in a new
       // document only when the verified set of readings has actually grown.
       let checking = false;
+      async function latest() {
+        const [feeds] = await Promise.all([readFeeds([]), readText('data/scans.ndjson', 'no-cache')]);
+        return chooseFeed(feeds, serverTime, current);
+      }
       async function refresh() {
         if (checking || document.hidden) return;
         checking = true;
         const notice = document.getElementById('body-check-warning');
         try {
-          const [feeds] = await Promise.all([readFeeds([]), readText('data/scans.ndjson', 'no-cache')]);
-          const next = chooseFeed(feeds, serverTime, current);
+          const next = await latest();
           if ((next.rows?.size || 0) > (current.rows?.size || 0)) {
             reloadWithFeed(next);
             return;
@@ -87,6 +108,24 @@
         notice.hidden = !notice.textContent;
         checking = false;
       }
+      // Opening the pairing link in this tab may only change the fragment.
+      // document.open() removed the early listener. Queue until the header exists.
+      let ready = false;
+      function start() {
+        ready = true;
+        const key = pairing;
+        pairing = null;
+        if (!upload.length || key !== null) {
+          startBridge({pairing:key, previous, current, latest, reloadWithFeed});
+        }
+      }
+      window.addEventListener('hashchange', () => {
+        capturePairing();
+        if (ready && pairing !== null) start();
+      });
+      capturePairing();
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, {once:true});
+      else start();
       document.addEventListener('visibilitychange', refresh);
       window.addEventListener('pageshow', event => { if (event.persisted) refresh(); });
     }).catch(error => {

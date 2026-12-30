@@ -25,7 +25,7 @@
   <main><div><strong>กำลังเปิด Jacky Body Tracker…</strong><p>โหลดข้อมูลประวัติการสแกน</p></div></main>
   <script type="module">
     import { mergeScans, readFeeds, chooseFeed, reloadWithFeed } from './assets/body-check.js?v=20261230-4';
-    import { startBridge } from './assets/body-bridge.js?v=2';
+    import { startBridge } from './assets/body-bridge.js?v=3';
     if (window !== top || location.hash.startsWith('#pair=')) throw new Error('Open dashboard directly');
     const previous = history.state?.bodyCheck;
     const assetVersion = '20261230-body-check-v3';

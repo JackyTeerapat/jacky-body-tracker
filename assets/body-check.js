@@ -16,10 +16,67 @@ function valid(row) {
     row.muscle >= row.waterWeight && row.weight > row.fat;
 }
 
+const first = Date.parse('2026-12-30T00:00:00+07:00');
+
+function parseReading(line, now) {
+  let row;
+  try { row = JSON.parse(line); } catch { return null; }
+  if (!valid(row)) return null;
+  const time = Date.parse(row.measuredAt + '+07:00');
+  return time < first || (now >= first && time > now + 300000) ? null : row;
+}
+
+export async function readUpload(ids) {
+  const [expected] = ids;
+  if (ids.length !== 1 || !/^[0-9a-f]{40}$/.test(expected)) throw new Error('Invalid Body Check link');
+
+  // Pages may still serve yesterday's file. Both sources must identify the same Git blob.
+  const path = 'data/body-check.ndjson';
+  const api = 'https://api.github.com/repos/JackyTeerapat/jacky-body-tracker/contents/';
+  const options = {cache:'no-store', credentials:'omit', referrerPolicy:'no-referrer',
+    redirect:'error', signal:AbortSignal.timeout(10000)};
+  async function load(fromApi) {
+    const url = fromApi ? api + path + '?ref=main&_=' + Date.now() : path + '?v=' + expected;
+    const response = await fetch(url, options);
+    if (!response.ok) throw new Error('Body Check unavailable');
+    let bytes;
+    if (fromApi) {
+      const file = await response.json();
+      if (file.sha !== expected || file.type !== 'file' || file.encoding !== 'base64') {
+        throw new Error('Unexpected Body Check version');
+      }
+      bytes = Uint8Array.from(atob(file.content), c => c.charCodeAt(0));
+    } else {
+      bytes = new Uint8Array(await response.arrayBuffer());
+    }
+    const header = new TextEncoder().encode('blob ' + bytes.length + '\0');
+    const blob = new Uint8Array(header.length + bytes.length);
+    blob.set(header);
+    blob.set(bytes, header.length);
+    const digest = await crypto.subtle.digest('SHA-1', blob);
+    const actual = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,'0')).join('');
+    if (actual !== expected) throw new Error('Body Check content mismatch');
+    return new TextDecoder('utf-8', {fatal:true}).decode(bytes);
+  }
+  return Promise.any([load(true), load(false)]);
+}
+
+export function validateUpload(text, serverTime) {
+  const now = Number.isFinite(serverTime) ? serverTime : Date.now();
+  const seen = new Set();
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const row = parseReading(line, now);
+    if (!row) throw new Error('Invalid Body Check data');
+    if (seen.has(row.measuredAt)) throw new Error('Duplicate Body Check timestamp');
+    seen.add(row.measuredAt);
+  }
+  if (!seen.size) throw new Error('Empty Body Check data');
+}
+
 export function mergeScans(data, scans, text, serverTime) {
   // Prefer the same-origin response date to the viewing device's clock.
   const now = Number.isFinite(serverTime) ? serverTime : Date.now();
-  const first = Date.parse('2026-12-30T00:00:00+07:00');
   data.push(...scans);
   const start = data[0].isoDate;
   const full = new Set(data.map(row => row.measuredAt));
@@ -27,10 +84,8 @@ export function mergeScans(data, scans, text, serverTime) {
   let warning = text == null ? 'โหลดข้อมูล Body Check ไม่สำเร็จ ข้อมูลล่าสุดอาจยังไม่ครบ' : '';
   for (const line of (text || '').split(/\r?\n/)) {
     if (!line.trim()) continue;
-    let row;
-    try { row = JSON.parse(line); } catch { row = null; }
-    const timeMs = typeof row?.measuredAt === 'string' ? Date.parse(row.measuredAt + '+07:00') : NaN;
-    if (!valid(row) || timeMs < first || (now >= first && timeMs > now + 300000)) {
+    const row = parseReading(line, now);
+    if (!row) {
       warning = 'ข้อมูล Body Check บางรายการไม่ถูกต้อง แสดงเฉพาะรายการที่อ่านได้';
       continue;
     }

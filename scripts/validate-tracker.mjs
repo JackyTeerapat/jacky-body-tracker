@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import { mergeScans } from '../assets/body-check.js';
+import { mergeScans, validateUpload } from '../assets/body-check.js';
 import vm from 'node:vm';
 import { assertNewScan, evaluateTracker, loadSource, parseLoaderFiles, validateData } from './tracker-lib.mjs';
 
@@ -43,6 +43,11 @@ validateData(combined, combined.at(-1).isoDate);
   const report = {isoDate:'2026-12-30', measuredAt:'2026-12-30T09:10:11', score:83, targetWeight:71};
   const row = {measuredAt:'2026-12-30T11:00:00', weight:80, bf:20, fatFreeMass:64,
     boneMass:3.5, waterWeight:45, bmr:1710, bmi:25.2, fat:16, muscle:60.5, proteinMass:15.5};
+  // Reject ambiguous uploads before the legacy timestamp map can overwrite a reading.
+  const upload = next => validateUpload([row, next].map(x => JSON.stringify(x)).join('\n\n'), now);
+  assert.doesNotThrow(() => upload({...row, measuredAt:'2026-12-30T11:00:01'}));
+  assert.throws(() => upload({...row, weight:81}), /Duplicate Body Check/);
+  assert.throws(() => upload(row), /Duplicate Body Check/);
   const january = {...row, measuredAt:'2027-01-01T00:00:30'};
   const data = [first];
   const rows = [january, row, {...row, measuredAt:report.measuredAt}, row];

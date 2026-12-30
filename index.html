@@ -9,21 +9,26 @@
 <body>
   <main><div><strong>กำลังเปิด Jacky Body Tracker…</strong><p>โหลดข้อมูลประวัติการสแกน</p></div></main>
   <script type="module">
-    import { mergeScans } from './assets/body-check.js?v=20261230-1';
+    import { mergeScans, readUpload, validateUpload } from './assets/body-check.js?v=20261230-2';
     const assetVersion = '20261230-body-check-v1';
     const files=["assets/source/page-000.html","assets/source/page-001.html","assets/source/page-002.html","assets/source/page-003.html","assets/source/page-004.html","assets/source/page-025.html","assets/source/page-026.html","assets/source/page-005.html","assets/source/page-006.html","assets/source/page-007.html","assets/source/page-008.html","assets/source/page-009.html","assets/source/page-010.html","assets/source/page-011.html","assets/source/page-012.html","assets/source/page-013.html","assets/source/page-014.html","assets/source/page-015.html","assets/source/page-016.html","assets/source/page-017.html","assets/source/page-018.html","assets/source/page-019.html","assets/source/page-020.html","assets/source/page-021.html","assets/source/page-022.html","assets/source/page-023.html","assets/source/page-024.html"];
+    const upload = new URLSearchParams(location.search).getAll('bodycheck');
     let serverTime;
     const readText = async (file, cache = 'default') => {
       const response = await fetch(file, { cache });
       if (!response.ok) throw new Error(file);
-      if (file === 'data/body-check.ndjson') serverTime = Date.parse(response.headers.get('Date'));
+      // GitHub's cross-origin API does not expose Date. Use the revalidated same-origin feed.
+      if (file === (upload.length ? 'data/scans.ndjson' : 'data/body-check.ndjson')) {
+        serverTime = Date.parse(response.headers.get('Date')) + Number(response.headers.get('Age')) * 1000;
+      }
       return response.text();
     };
     Promise.all([
       Promise.all(files.map(file => readText(file + '?v=' + assetVersion))),
       readText('data/scans.ndjson', 'no-cache'),
-      readText('data/body-check.ndjson', 'no-cache').catch(() => null)
+      upload.length ? readUpload(upload) : readText('data/body-check.ndjson', 'no-cache').catch(() => null)
     ]).then(([parts, scanText, bodyText]) => {
+      if (upload.length) validateUpload(bodyText, serverTime);
       const extraScans = String(scanText)
         .split(/\r?\n/)
         .map(line => line.trim())
@@ -55,6 +60,10 @@
       document.close();
     }).catch(error => {
       console.error(error);
+      if (upload.length) {
+        document.body.innerHTML='<main><div><strong>ยังยืนยันข้อมูล Body Check รอบนี้ไม่ได้</strong><p>ตรวจอินเทอร์เน็ตแล้วรีเฟรชอีกครั้ง หากเป็นลิงก์เก่า ให้เปิดหน้าหลัก</p><a href="./">เปิดหน้าหลัก</a></div></main>';
+        return;
+      }
       document.body.innerHTML='<main><div><strong>เปิดข้อมูลไม่สำเร็จ</strong><p>กรุณาลองรีเฟรชอีกครั้ง</p></div></main>';
     });
   </script>

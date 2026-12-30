@@ -9,16 +9,16 @@
 <body>
   <main><div><strong>กำลังเปิด Jacky Body Tracker…</strong><p>โหลดข้อมูลประวัติการสแกน</p></div></main>
   <script type="module">
-    import { mergeScans, readUpload, validateUpload } from './assets/body-check.js?v=20261230-2';
-    const assetVersion = '20261230-body-check-v1';
+    import { mergeScans, readFeeds, chooseFeed, reloadWithFeed } from './assets/body-check.js?v=20261230-3';
+    const assetVersion = '20261230-body-check-v2';
     const files=["assets/source/page-000.html","assets/source/page-001.html","assets/source/page-002.html","assets/source/page-003.html","assets/source/page-004.html","assets/source/page-025.html","assets/source/page-026.html","assets/source/page-005.html","assets/source/page-006.html","assets/source/page-007.html","assets/source/page-008.html","assets/source/page-009.html","assets/source/page-010.html","assets/source/page-011.html","assets/source/page-012.html","assets/source/page-013.html","assets/source/page-014.html","assets/source/page-015.html","assets/source/page-016.html","assets/source/page-017.html","assets/source/page-018.html","assets/source/page-019.html","assets/source/page-020.html","assets/source/page-021.html","assets/source/page-022.html","assets/source/page-023.html","assets/source/page-024.html"];
     const upload = new URLSearchParams(location.search).getAll('bodycheck');
     let serverTime;
     const readText = async (file, cache = 'default') => {
-      const response = await fetch(file, { cache });
+      const response = await fetch(file, { cache, signal:AbortSignal.timeout(15000) });
       if (!response.ok) throw new Error(file);
       // GitHub's cross-origin API does not expose Date. Use the revalidated same-origin feed.
-      if (file === (upload.length ? 'data/scans.ndjson' : 'data/body-check.ndjson')) {
+      if (file === 'data/scans.ndjson') {
         serverTime = Date.parse(response.headers.get('Date')) + Number(response.headers.get('Age')) * 1000;
       }
       return response.text();
@@ -26,9 +26,14 @@
     Promise.all([
       Promise.all(files.map(file => readText(file + '?v=' + assetVersion))),
       readText('data/scans.ndjson', 'no-cache'),
-      upload.length ? readUpload(upload) : readText('data/body-check.ndjson', 'no-cache').catch(() => null)
-    ]).then(([parts, scanText, bodyText]) => {
-      if (upload.length) validateUpload(bodyText, serverTime);
+      readFeeds(upload)
+    ]).then(([parts, scanText, feeds]) => {
+      const current = chooseFeed(feeds, serverTime);
+      if (upload.length) {
+        const url = new URL(location.href);
+        url.searchParams.delete('bodycheck');
+        history.replaceState(history.state, '', url);
+      }
       const extraScans = String(scanText)
         .split(/\r?\n/)
         .map(line => line.trim())
@@ -37,7 +42,9 @@
 
       let source = parts.join('');
       // Pass parsed data directly. Never splice feed contents into executable HTML.
-      window.mergeTrackerScans = data => mergeScans(data, extraScans, bodyText, serverTime);
+      window.mergeTrackerScans = data => ({
+        ...mergeScans(data, extraScans, current.text, serverTime), warning:current.warning
+      });
       source = source.replace('const TARGET', 'const feed = window.mergeTrackerScans(DATA);\nconst TARGET');
 
       source = source.replace(
@@ -58,6 +65,30 @@
       document.open();
       document.write(source);
       document.close();
+
+      // document.open clears listeners. Refresh the legacy dashboard in a new
+      // document only when the verified set of readings has actually grown.
+      let checking = false;
+      async function refresh() {
+        if (checking || document.hidden) return;
+        checking = true;
+        const notice = document.getElementById('body-check-warning');
+        try {
+          const [feeds] = await Promise.all([readFeeds([]), readText('data/scans.ndjson', 'no-cache')]);
+          const next = chooseFeed(feeds, serverTime, current);
+          if ((next.rows?.size || 0) > (current.rows?.size || 0)) {
+            reloadWithFeed(next);
+            return;
+          }
+          notice.textContent = next.warning;
+        } catch {
+          notice.textContent = 'ตรวจข้อมูลล่าสุดไม่ได้ ข้อมูลที่แสดงอาจยังไม่ครบ';
+        }
+        notice.hidden = !notice.textContent;
+        checking = false;
+      }
+      document.addEventListener('visibilitychange', refresh);
+      window.addEventListener('pageshow', event => { if (event.persisted) refresh(); });
     }).catch(error => {
       console.error(error);
       if (upload.length) {

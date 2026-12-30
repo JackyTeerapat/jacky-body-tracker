@@ -26,52 +26,121 @@ function parseReading(line, now) {
   return time < first || (now >= first && time > now + 300000) ? null : row;
 }
 
-export async function readUpload(ids) {
-  const [expected] = ids;
-  if (ids.length !== 1 || !/^[0-9a-f]{40}$/.test(expected)) throw new Error('Invalid Body Check link');
+const path = 'data/body-check.ndjson';
+const api = 'https://api.github.com/repos/JackyTeerapat/jacky-body-tracker/contents/';
+const shaPattern = /^[0-9a-f]{40}$/;
+const stale = 'ยังยืนยันข้อมูลล่าสุดจาก GitHub ไม่ได้ ข้อมูลที่แสดงอาจยังไม่ครบ';
+let retryAt = 0;
 
-  // Pages may still serve yesterday's file. Both sources must identify the same Git blob.
-  const path = 'data/body-check.ndjson';
-  const api = 'https://api.github.com/repos/JackyTeerapat/jacky-body-tracker/contents/';
-  const options = {cache:'no-store', credentials:'omit', referrerPolicy:'no-referrer',
-    redirect:'error', signal:AbortSignal.timeout(10000)};
-  async function load(fromApi) {
-    const url = fromApi ? api + path + '?ref=main&_=' + Date.now() : path + '?v=' + expected;
-    const response = await fetch(url, options);
-    if (!response.ok) throw new Error('Body Check unavailable');
-    let bytes;
-    if (fromApi) {
-      const file = await response.json();
-      if (file.sha !== expected || file.type !== 'file' || file.encoding !== 'base64') {
-        throw new Error('Unexpected Body Check version');
+async function readMain() {
+  if (Date.now() < retryAt) return null;
+  const response = await fetch(api + path + '?ref=main&_=' + Date.now(), {
+    cache:'no-store', credentials:'omit', referrerPolicy:'no-referrer',
+    redirect:'error', signal:AbortSignal.timeout(10000)
+  });
+  if (!response.ok) {
+    if (response.status === 403 || response.status === 429) {
+      retryAt = Date.now() + (Number(response.headers.get('Retry-After')) || 60) * 1000;
+      if (response.headers.get('X-RateLimit-Remaining') === '0') {
+        retryAt = Math.max(retryAt, Number(response.headers.get('X-RateLimit-Reset')) * 1000);
       }
-      bytes = Uint8Array.from(atob(file.content), c => c.charCodeAt(0));
-    } else {
-      bytes = new Uint8Array(await response.arrayBuffer());
     }
-    const header = new TextEncoder().encode('blob ' + bytes.length + '\0');
-    const blob = new Uint8Array(header.length + bytes.length);
-    blob.set(header);
-    blob.set(bytes, header.length);
-    const digest = await crypto.subtle.digest('SHA-1', blob);
-    const actual = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,'0')).join('');
-    if (actual !== expected) throw new Error('Body Check content mismatch');
-    return new TextDecoder('utf-8', {fatal:true}).decode(bytes);
+    return null;
   }
-  return Promise.any([load(true), load(false)]);
+  const file = await response.json();
+  if (file.type !== 'file' || file.encoding !== 'base64' || !shaPattern.test(file.sha)) return null;
+  return verify(Uint8Array.from(atob(file.content), c => c.charCodeAt(0)), file.sha);
+}
+
+async function verify(bytes, expected) {
+  const header = new TextEncoder().encode('blob ' + bytes.length + '\0');
+  const blob = new Uint8Array(header.length + bytes.length);
+  blob.set(header);
+  blob.set(bytes, header.length);
+  const digest = await crypto.subtle.digest('SHA-1', blob);
+  const sha = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,'0')).join('');
+  if (expected && sha !== expected) throw new Error('Body Check content mismatch');
+  return {sha, text:new TextDecoder('utf-8', {fatal:true}).decode(bytes)};
+}
+
+// A full navigation resets the dashboard's global scripts. Consume the already
+// checked public snapshot once, avoiding a second request racing a newer push.
+export function reloadWithFeed({sha, text, warning}) {
+  const key = 'body-check:' + crypto.randomUUID();
+  sessionStorage.setItem(key, text);
+  try {
+    history.replaceState({bodyCheck:{key, sha, fallback:!!warning, retryAt}}, '');
+    location.reload();
+  } catch (error) {
+    sessionStorage.removeItem(key);
+    throw error;
+  }
+}
+
+export async function readFeeds(ids) {
+  const saved = history.state?.bodyCheck;
+  if (saved && /^body-check:[a-f0-9-]{36}$/.test(saved.key)) {
+    history.replaceState(null, '');
+    try {
+      const text = sessionStorage.getItem(saved.key);
+      sessionStorage.removeItem(saved.key);
+      if (!ids.length && text && shaPattern.test(saved.sha)) {
+        const file = await verify(new TextEncoder().encode(text), saved.sha);
+        retryAt = saved.retryAt;
+        return saved.fallback ? {local:file} : {main:file};
+      }
+    } catch { /* Missing or corrupted transfer: request the feeds normally. */ }
+  }
+  const [pin] = ids;
+  if (ids.length && (ids.length !== 1 || !shaPattern.test(pin))) throw new Error('Invalid Body Check link');
+  const pages = fetch(pin ? path + '?v=' + pin : path, {
+    cache:'no-cache', credentials:'omit', referrerPolicy:'no-referrer',
+    redirect:'error', signal:AbortSignal.timeout(10000)
+  }).then(async response => response.ok ? verify(new Uint8Array(await response.arrayBuffer())) : null);
+  const [main, local] = await Promise.all([readMain().catch(() => null), pages.catch(() => null)]);
+  return {main, local, pin};
+}
+
+function checked(file, now) {
+  if (!file) return null;
+  try { return {...file, rows:validateUpload(file.text, now)}; }
+  catch { return null; }
+}
+
+// Never silently remove or replace a reading from an already validated snapshot.
+function includesAll(next, previous) {
+  if (!previous?.rows) return true;
+  for (const [stamp, row] of previous.rows) {
+    const match = next.rows.get(stamp);
+    if (!match || metrics.some(([key]) => row[key] !== match[key])) return false;
+  }
+  return true;
+}
+
+export function chooseFeed({main, local, pin}, now, current = null) {
+  const live = checked(main, now);
+  const pages = checked(local, now);
+  if (pin && live?.sha !== pin && pages?.sha !== pin) throw new Error('Unexpected Body Check version');
+  if (live && includesAll(live, pages) && includesAll(live, current)) {
+    return {...live, warning:''};
+  }
+  const fallback = pages && includesAll(pages, current) ? pages : current;
+  if (pin && fallback?.sha !== pin) throw new Error('Conflicting Body Check version');
+  return {...fallback, warning:stale};
 }
 
 export function validateUpload(text, serverTime) {
   const now = Number.isFinite(serverTime) ? serverTime : Date.now();
-  const seen = new Set();
+  const seen = new Map();
   for (const line of text.split(/\r?\n/)) {
     if (!line.trim()) continue;
     const row = parseReading(line, now);
     if (!row) throw new Error('Invalid Body Check data');
     if (seen.has(row.measuredAt)) throw new Error('Duplicate Body Check timestamp');
-    seen.add(row.measuredAt);
+    seen.set(row.measuredAt, row);
   }
   if (!seen.size) throw new Error('Empty Body Check data');
+  return seen;
 }
 
 export function mergeScans(data, scans, text, serverTime) {

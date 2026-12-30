@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import { mergeScans, validateUpload } from '../assets/body-check.js';
+import { chooseFeed, mergeScans, validateUpload } from '../assets/body-check.js';
 import vm from 'node:vm';
 import { assertNewScan, evaluateTracker, loadSource, parseLoaderFiles, validateData } from './tracker-lib.mjs';
 
@@ -49,6 +49,25 @@ validateData(combined, combined.at(-1).isoDate);
   assert.throws(() => upload({...row, weight:81}), /Duplicate Body Check/);
   assert.throws(() => upload(row), /Duplicate Body Check/);
   const january = {...row, measuredAt:'2027-01-01T00:00:30'};
+  const snapshot = (sha, ...rows) => ({sha, text:rows.map(x => JSON.stringify(x)).join('\n')});
+  const local = snapshot('a', row);
+  const main = snapshot('b', january, row);
+  const current = chooseFeed({main, local}, now);
+  assert.equal(current.sha, main.sha);
+  assert.equal(current.warning, '');
+  assert.equal(chooseFeed({main:null, local}, now).sha, local.sha);
+  assert.ok(chooseFeed({main:null, local}, now).warning);
+  assert.ok(chooseFeed({}, now).warning);
+  assert.equal(chooseFeed({main:local, local}, now, current).sha, main.sha);
+  assert.ok(chooseFeed({main:local, local}, now, current).warning);
+  for (const bad of [snapshot('c', row, row), snapshot('d', {...row, weight:81}), snapshot('e', january)]) {
+    const chosen = chooseFeed({main:bad, local}, now);
+    assert.ok(chosen.warning);
+    assert.equal(chosen.sha, local.sha);
+  }
+  assert.throws(() => chooseFeed({main, local, pin:'missing'}, now), /Unexpected/);
+  assert.equal(chooseFeed({main, local, pin:'b'}, now).sha, main.sha);
+  assert.equal(chooseFeed({main:null, local, pin:'a'}, now).sha, local.sha);
   const data = [first];
   const rows = [january, row, {...row, measuredAt:report.measuredAt}, row];
   const feed = mergeScans(data, [report], rows.map(x => JSON.stringify(x)).join('\n'), now);
@@ -152,7 +171,9 @@ if(changedHeight.d.fat!==null||changedHeight.d.muscle!==null)throw new Error('BI
 if(weeklySource.includes('ทำตามแผนสัปดาห์นี้ครบไหม?'))throw new Error('Weekly review still contains unwanted adherence question');
 
 const indexText = fs.readFileSync('index.html', 'utf8');
-assert.ok(indexText.includes("readText('data/body-check.ndjson', 'no-cache')"));
+assert.ok(indexText.includes('readFeeds(upload)'));
+assert.ok(indexText.includes("addEventListener('visibilitychange'"));
+assert.ok(indexText.includes("addEventListener('pageshow'"));
 assert.ok(fs.existsSync('data/body-check.ndjson'));
 for (const file of uiScripts) {
   const count = indexText.split(file).length - 1;

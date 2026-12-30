@@ -440,8 +440,10 @@
   summaryStore.WEIGHT_TARGET = feed.target;
   summaryStore.DAILY_DATA = feed.daily;
   const summaryTargetWeight = Number(feed.target ?? 73.7);
-  if (feed.warning) {
+  {
     const notice = document.createElement('p');
+    notice.id = 'body-check-warning';
+    notice.hidden = !feed.warning;
     notice.className = 's-date';
     notice.setAttribute('role','alert');
     notice.textContent = feed.warning;

@@ -27,7 +27,7 @@ function render(){
  if(goal){
    const phases=trainer?.querySelector('.at-phases');if(phases&&goal.previousElementSibling!==phases)phases.insertAdjacentElement('afterend',goal);
    const h=q('.s-goal-section-head h2',goal);if(h)h.textContent='เป้าหมายลดไขมัน';
-   const t=q('.s-goal-section-head small',goal);if(t)t.textContent='ติดตามด้วยค่าเฉลี่ยรายสัปดาห์';
+   const t=q('.s-goal-section-head small',goal);if(t)t.textContent='น้ำหนักและไขมันใช้ค่าเฉลี่ยสัปดาห์ที่จบแล้ว';
    const cutCards=q('.s-goal-remaining-grid',goal);
    if(cutCards){
      cutCards.classList.add('r21-cut-metrics');
@@ -36,7 +36,7 @@ function render(){
      const src=window.__JACKY_TRACKER__;
      const data=(src?.DATA||[]).filter(x=>x?.isoDate).slice().sort((a,b)=>a.isoDate.localeCompare(b.isoDate));
      const latest=data.at(-1),muscleValue=Number(latest?.muscle),bf=Number(latest?.bf);
-     muscle.innerHTML='<small>Muscle Mass · BIA</small><div class="r21-muscle-value">'+(Number.isFinite(muscleValue)?muscleValue.toFixed(1)+' kg':'—')+'<span>รักษากล้ามระหว่าง Cut</span></div><p>เป้าหมายคือรักษามวลกล้ามและแรงยก ไม่ต้องเพิ่มถึง '+(Number.isFinite(Number(src?.MUSCLE_TARGET))?Number(src.MUSCLE_TARGET).toFixed(0):'63')+' kg ก่อนจบ Cut</p>';
+     muscle.innerHTML='<small>Muscle Mass · BIA · ครั้งล่าสุด</small><div class="r21-muscle-value">'+(Number.isFinite(muscleValue)?muscleValue.toFixed(1)+' kg':'—')+'<span>รักษากล้ามระหว่าง Cut</span></div><p>เป้าหมายคือรักษามวลกล้ามและแรงยก ไม่ต้องเพิ่มถึง '+(Number.isFinite(Number(src?.MUSCLE_TARGET))?Number(src.MUSCLE_TARGET).toFixed(0):'63')+' kg ก่อนจบ Cut</p>';
      let rules=goal.querySelector('.r21-transition-rules');
      if(!rules){rules=document.createElement('div');rules.className='r21-transition-rules';cutCards.insertAdjacentElement('afterend',rules);}
      const remaining=Number.isFinite(bf)?Math.max(0,bf-13).toFixed(1)+' จุดเปอร์เซ็นต์':'—';

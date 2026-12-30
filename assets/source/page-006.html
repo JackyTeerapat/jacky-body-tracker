@@ -559,6 +559,10 @@
     summarySet('s-detail-range-note', baseline ? segmentBaselineNote : 'มีข้อมูล ' + (window ? window.availableDays : 0) + ' วัน · ยังไม่ครบ ' + config.label);
     const container = document.getElementById('s-detail-content');
     if (!container) return;
+    if (summaryLatest.bodyCheck) {
+      container.innerHTML = feed.details(summaryLatest, summaryPrior);
+      return;
+    }
     const summaryInlineDelta = (current, previous, unit, alwaysShow = false) => {
       const currentValue = Number(current);
       const previousValue = Number(previous);

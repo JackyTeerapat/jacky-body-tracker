@@ -69,7 +69,7 @@
     +'<details class="at-review"><summary>ดูการทบทวนคำแนะนำ A → B และข้อมูลย้อนหลัง</summary><p class="at-caveat">เป็นการจำลองการตัดสินใจย้อนหลังด้วยกฎปัจจุบัน ไม่ใช่ประวัติคำแนะนำที่เคยให้จริง และยังไม่ทราบว่าทำตามหรือไม่</p>'+h+'</details>';
  }
  function render(){
-  const wrap=document.querySelector('#summary-app .summary-wrap'),point=wrap?.querySelector('.s-weekly-checkpoint'),data=window.__JACKY_TRACKER__?.DATA;
+  const wrap=document.querySelector('#summary-app .summary-wrap'),point=wrap?.querySelector('.s-weekly-checkpoint'),data=window.__JACKY_TRACKER__?.DAILY_DATA || window.__JACKY_TRACKER__?.DATA;
   if(!wrap||!point||!Array.isArray(data))return;
   const result=getWeeks(data),content=html(result.weeks,result.current);if(!content)return;
   let card=wrap.querySelector('.at-trainer');if(!card){card=document.createElement('section');card.className='at-trainer';}

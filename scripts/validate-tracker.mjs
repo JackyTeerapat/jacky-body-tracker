@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import { mergeScans } from '../assets/body-check.js';
 import vm from 'node:vm';
 import { assertNewScan, evaluateTracker, loadSource, parseLoaderFiles, validateData } from './tracker-lib.mjs';
 
@@ -32,6 +34,50 @@ for (const scan of extraScans) {
   combined.push(scan);
 }
 validateData(combined, combined.at(-1).isoDate);
+
+// Synthetic Body Check readings are used in memory only. Check Bangkok calendar
+// boundaries independently of the host clock and the real manual scan history.
+{
+  const now = Date.parse('2027-01-01T00:01:00+07:00');
+  const first = {isoDate:'2026-12-29', measuredAt:'2026-12-29T10:00:00'};
+  const report = {isoDate:'2026-12-30', measuredAt:'2026-12-30T09:10:11', score:83, targetWeight:71};
+  const row = {measuredAt:'2026-12-30T11:00:00', weight:80, bf:20, fatFreeMass:64,
+    boneMass:3.5, waterWeight:45, bmr:1710, bmi:25.2, fat:16, muscle:60.5, proteinMass:15.5};
+  const january = {...row, measuredAt:'2027-01-01T00:00:30'};
+  const data = [first];
+  const rows = [january, row, {...row, measuredAt:report.measuredAt}, row];
+  const feed = mergeScans(data, [report], rows.map(x => JSON.stringify(x)).join('\n'), now);
+  assert.equal(feed.warning, '');
+  assert.equal(data.length, 4);
+  assert.equal(data[1], report);
+  assert.deepEqual(feed.daily.map(x => x.measuredAt), [first.measuredAt, row.measuredAt, january.measuredAt]);
+  assert.equal(feed.target, report.targetWeight);
+  assert.equal(data.at(-1).daysFromStart, 3);
+  assert.equal(data.at(-1).time, '00:00:30');
+  assert.equal(data.at(-1).score, undefined);
+  const details = feed.details(data.at(-1), report);
+  assert.equal(details.match(/class="s-detail-row"/g)?.length, 10);
+  assert.doesNotMatch(details, /undefined|NaN|Infinity|s-inline-delta/);
+  assert.equal(mergeScans([first], [], '\n', now).warning, '');
+  assert.ok(mergeScans([first], [], null, now).warning);
+  const invalid = [
+    {measuredAt:'2026-12-29T23:59:59'}, {measuredAt:'2027-01-01T00:06:01'},
+    {measuredAt:'2026-12-31T24:00:00'}, {measuredAt:'2026-12-30T11:00:00Z'},
+    {weight:'80'}, {muscle:null}, {bf:0}, {waterWeight:undefined},
+    {sourceFile:'private.jpg'}, {weight:'</script><b>invalid</b>'}
+  ];
+  for (const patch of invalid) {
+    const history = [first];
+    const result = mergeScans(history, [], JSON.stringify({...row, ...patch}), now);
+    assert.ok(result.warning);
+    assert.equal(history.length, 1);
+  }
+  const partial = [first];
+  assert.ok(mergeScans(partial, [], '{\n' + JSON.stringify(row), now).warning);
+  assert.equal(partial.length, 2);
+  assert.equal(mergeScans([first], [], JSON.stringify(january), Date.parse('2026-01-01')).warning, '');
+  console.log('Body Check merge, validation, time and sparse report checks OK');
+}
 
 const uiScripts = [
   'assets/chart-display-fix.js',
@@ -101,6 +147,8 @@ if(changedHeight.d.fat!==null||changedHeight.d.muscle!==null)throw new Error('BI
 if(weeklySource.includes('ทำตามแผนสัปดาห์นี้ครบไหม?'))throw new Error('Weekly review still contains unwanted adherence question');
 
 const indexText = fs.readFileSync('index.html', 'utf8');
+assert.ok(indexText.includes("readText('data/body-check.ndjson', 'no-cache')"));
+assert.ok(fs.existsSync('data/body-check.ndjson'));
 for (const file of uiScripts) {
   const count = indexText.split(file).length - 1;
   if (count !== 1) throw new Error(`index.html must load ${file} exactly once; found ${count}`);
@@ -173,7 +221,7 @@ console.log(`Total scans: ${combined.length}`);
 console.log(`Latest: ${combined.at(-1).measuredAt}`);
 console.log(`Runtime latest date: ${combined.at(-1).isoDate}`);
 console.log('Goal progress: target + achieved + latest weekly rate + ETA');
-console.log('Fast update path: static UI cached; only scans.ndjson is fresh per scan');
+console.log('Fast update path: static UI cached; both measurement feeds are revalidated');
 console.log('Trend controls: daily / weekly / monthly resolution');
 console.log('Trend graph: all available data with pan + zoom + 30% forecast space');
 console.log('Latest-scan detail diffs: always compared with previous scan');

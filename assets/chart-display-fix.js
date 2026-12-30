@@ -2,7 +2,7 @@
   const S = window.__JACKY_TRACKER__;
   if (!S?.DATA?.length) return;
 
-  const D = S.DATA
+  const D = (S.DAILY_DATA || S.DATA)
     .filter(x => x?.isoDate)
     .slice()
     .sort((a,b) => String(a.measuredAt || a.isoDate).localeCompare(String(b.measuredAt || b.isoDate)));
@@ -16,10 +16,10 @@
   const sh = (d,n) => new Date(d.getTime() + n*MS);
   const iso = d => d.toISOString().slice(0,10);
   const avg = a => {
-    const n = a.map(Number).filter(Number.isFinite);
+    const n = a.filter(v => v != null && v !== "").map(Number).filter(Number.isFinite);
     return n.length ? n.reduce((s,x) => s+x,0) / n.length : null;
   };
-  const f1 = x => Number.isFinite(+x) ? (+x).toFixed(1) : '—';
+  const f1 = x => x != null && Number.isFinite(+x) ? (+x).toFixed(1) : '—';
   const sd = v => {
     const d = typeof v === 'string' ? dt(v) : v;
     return Number.isNaN(d.getTime()) ? '—' : `${d.getUTCDate()} ${M[d.getUTCMonth()]}`;
@@ -78,7 +78,7 @@
     const e = h.querySelector('.s-eyebrow'), t = h.querySelector('h1'), d = h.querySelector('.s-date');
     if(e && e.textContent !== 'JACKY') e.textContent = 'JACKY';
     if(t && t.textContent !== 'BODY TRACKER') t.textContent = 'BODY TRACKER';
-    const dateText = `อัปเดตล่าสุด · ${stamp}`;
+    const dateText = latest.bodyCheck ? 'Body Check · ' + latest.measuredAt.replace('T',' · ') + ' (ไทย)' : `อัปเดตล่าสุด · ${stamp}`;
     if(d && d.textContent !== dateText) d.textContent = dateText;
     return true;
   }

@@ -2,7 +2,7 @@
   const S = window.__JACKY_TRACKER__;
   if (!S?.DATA?.length) return;
 
-  const D = S.DATA
+  const D = (S.DAILY_DATA || S.DATA)
     .filter(x => x?.isoDate)
     .slice()
     .sort((a,b) => String(a.measuredAt || a.isoDate).localeCompare(String(b.measuredAt || b.isoDate)));
@@ -13,10 +13,10 @@
   const sh = (d,n) => new Date(d.getTime() + n*MS);
   const iso = d => d.toISOString().slice(0,10);
   const avg = values => {
-    const n = values.map(Number).filter(Number.isFinite);
+    const n = values.filter(v => v != null && v !== "").map(Number).filter(Number.isFinite);
     return n.length ? n.reduce((sum,x) => sum+x,0) / n.length : null;
   };
-  const f1 = x => Number.isFinite(+x) ? (+x).toFixed(1) : '—';
+  const f1 = x => x != null && Number.isFinite(+x) ? (+x).toFixed(1) : '—';
   const startWeek = d => sh(d, -(d.getUTCDay() === 0 ? 6 : d.getUTCDay()-1));
 
   function latestClosedWeek(){

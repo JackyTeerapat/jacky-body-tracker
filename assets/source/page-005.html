@@ -31,6 +31,7 @@
 
   const mobileData = mobileStore.DATA;
   const mobileLatest = mobileData[mobileData.length - 1];
+  if (mobileLatest.bodyCheck) return; // Only full reports include impedance and segment data.
   const mobilePrior = mobileData[mobileData.length - 2];
   const mobileStart = mobileData[0];
   const mobileTarget = mobileStore.TARGET;
@@ -235,7 +236,7 @@
       </div>
       <div class="s-score" aria-label="คะแนนร่างกาย">
         <small>คะแนนร่างกาย</small>
-        <strong id="s-score">77</strong><span>/100</span>
+        <strong id="s-score">—</strong><span>/100</span>
       </div>
     </header>
 
@@ -356,6 +357,7 @@
   const summaryLatest = summaryData[summaryData.length - 1];
   const summaryPrior = summaryData[summaryData.length - 2];
   const summaryStart = summaryData[0];
+  if (summaryLatest.bodyCheck) return;
   const summaryFatDelta = summaryLatest.fat - summaryPrior.fat;
   const summaryBfDelta = summaryLatest.bf - summaryPrior.bf;
   const summaryMuscleDelta = summaryLatest.muscle - summaryPrior.muscle;
@@ -385,7 +387,7 @@
       ? 'ไขมันลดลง แต่กล้ามเนื้อต้องติดตาม'
       : 'ดูแนวโน้มต่ออีกเล็กน้อย';
   document.getElementById('summary-app').style.setProperty('--goal-progress', summaryProgress.toFixed(0) + '%');
-  summarySet('s-score', summaryLatest.score);
+  summarySet('s-score', summaryLatest.score ?? '—');
   summarySet('s-verdict-title', summaryVerdict);
   summarySet('s-verdict-note', 'กำลังสรุป AI Coach Analytics');
   summarySet('s-verdict-action', 'กำลังเลือก action ที่เหมาะกับตอนนี้');
@@ -435,7 +437,16 @@
   const summaryLatest = summaryData[summaryData.length - 1];
   const summaryPrior = summaryData[summaryData.length - 2];
   const summaryStart = summaryData[0];
-  const summaryTargetWeight = Number(summaryLatest.targetWeight || 73.7);
+  summaryStore.WEIGHT_TARGET = feed.target;
+  summaryStore.DAILY_DATA = feed.daily;
+  const summaryTargetWeight = Number(feed.target ?? 73.7);
+  if (feed.warning) {
+    const notice = document.createElement('p');
+    notice.className = 's-date';
+    notice.setAttribute('role','alert');
+    notice.textContent = feed.warning;
+    document.querySelector('.s-header-copy').appendChild(notice);
+  }
   const summaryTargetFat = Number(summaryStore.TARGET || 9.0);
   const summaryTargetMuscle = Number(summaryStore.MUSCLE_TARGET || 63.0);
   const summaryRangeLabels = {1: '1 วัน', 7: '7 วัน', 30: '30 วัน', 180: '6 เดือน', 365: '1 ปี', start: 'ตั้งแต่เริ่ม'};
@@ -455,7 +466,7 @@
   const summaryScanParts = (item) => {
     const match = String(item && item.measuredAt || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
     if (!match) return {date: item && item.date || '—', time: item && item.time || '—'};
-    const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+    const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
     return {date: Number(match[3]) + ' ' + months[Number(match[2]) - 1] + ' ' + match[1], time: match[4] + ':' + match[5]};
   };
   const summaryNum = (value, digits) => {
@@ -502,6 +513,14 @@
     if (!panel) return;
     if (!item) {
       summaryCloseLogDetail();
+      return;
+    }
+    if (item.bodyCheck) {
+      panel.innerHTML = '<div class="s-log-detail-header"><h3 class="s-log-detail-title">' +
+        summaryLogDetailText(item.isoDate + ' · ' + item.time + ' (ไทย)') +
+        '</h3><button class="s-log-detail-close" type="button" data-log-detail-close>ปิด</button></div>' +
+        feed.details(item);
+      panel.hidden = false;
       return;
     }
     const composition = item.composition || {};
@@ -619,7 +638,7 @@
     {label: '100 kHz ลำตัว', render: item => summaryLogImpedanceValue(item, 100, 'tr')},
     {label: '100 kHz ขาซ้าย', render: item => summaryLogImpedanceValue(item, 100, 'll')},
     {label: '100 kHz ขาขวา', render: item => summaryLogImpedanceValue(item, 100, 'rl')},
-    {label: 'รายละเอียด', render: item => item.sourceFile ? '<button class="s-log-detail-button" type="button" data-log-detail="' + summaryLogEscape(summaryLogDetailKey(item)) + '">ดูเต็ม</button>' : '<span class="s-log-detail-missing">ไม่มีรายงาน</span>'}
+    {label: 'รายละเอียด', render: item => item.sourceFile || item.bodyCheck ? '<button class="s-log-detail-button" type="button" data-log-detail="' + summaryLogEscape(summaryLogDetailKey(item)) + '">' + (item.bodyCheck ? 'Body Check' : 'ดูเต็ม') + '</button>' : '<span class="s-log-detail-missing">ไม่มีรายงาน</span>'}
   ];
   const summaryGoalProgress = (start, current, target, lowerIsBetter) => {
     const startValue = Number(start);
@@ -655,8 +674,8 @@
   const summaryLatestScan = summaryScanParts(summaryLatest);
 
   summarySet('s-scan-date', 'ผลสแกน ' + summaryLatestScan.date + ' · ' + summaryLatestScan.time);
-  summarySet('s-footer-scan-date', 'อัปเดตจากผลสแกนวันที่ ' + summaryLatestScan.date + ' เวลา ' + summaryLatestScan.time);
-  summarySet('s-score', summaryLatest.score);
+  summarySet('s-footer-scan-date', (summaryLatest.bodyCheck ? 'Body Check · ' : 'อัปเดตจากผลสแกนวันที่ ') + summaryLatestScan.date + ' เวลา ' + summaryLatestScan.time);
+  summarySet('s-score', summaryLatest.score ?? '—');
   summarySet('s-weight', summaryNum(summaryLatest.weight));
   summarySet('s-fat', summaryNum(summaryLatest.fat));
   summarySet('s-muscle', summaryNum(summaryLatest.muscle));
@@ -717,7 +736,7 @@
   // เมื่อเพิ่มผลสแกนใหม่ ทุก window จะคำนวณจาก DATA ทั้งหมดใหม่อัตโนมัติ
   const summarySevenDayAverage = (endDay) => {
     const lastDay = Number(endDay);
-    const items = summaryData.filter(item => {
+    const items = feed.daily.filter(item => {
       const day = Number(item && item.daysFromStart);
       return Number.isFinite(day) && day >= lastDay - 6 && day <= lastDay;
     });

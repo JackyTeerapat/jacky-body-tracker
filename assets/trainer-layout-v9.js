@@ -31,7 +31,7 @@ if(header){
   header.querySelector('.s-eyebrow')?.replaceChildren(document.createTextNode('JACKY'));
   const heading=header.querySelector('h1');if(heading)heading.textContent='BODY TRACKER';
   const scanDate=header.querySelector('.s-date');
-  if(scanDate){const v=String(d.measuredAt||d.isoDate),stamp=v.replace('T',' · ').slice(0,18);scanDate.textContent='อัปเดตล่าสุด · '+stamp;}
+  if(scanDate){const v=String(d.measuredAt||d.isoDate),stamp=v.replace('T',' · ').slice(0,18);scanDate.textContent=d.bodyCheck?'Body Check · '+v.replace('T',' · ')+' (ไทย)':'อัปเดตล่าสุด · '+stamp;}
   w.prepend(header);
   header.insertAdjacentElement('afterend',hero);
 }else w.prepend(hero);

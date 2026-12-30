@@ -44,16 +44,6 @@
     return `(${sign}${Math.abs(delta).toFixed(def.digits)}${def.unit ? ` ${def.unit}` : ''})`;
   }
 
-  function findDeltaLeaf(start){
-    let row = start;
-    for (let level=0; row && level<7; level++, row=row.parentElement) {
-      const leaves = [...row.querySelectorAll('*')].filter(el => el.children.length === 0);
-      const hit = leaves.find(el => /^\(\s*[+−-]?\s*\d/.test((el.textContent || '').trim()) || /^\(—\)$/.test((el.textContent || '').trim()));
-      if (hit) return hit;
-    }
-    return null;
-  }
-
   function updateMetricDiffs(){
     if (!reference) return;
     const root = document.querySelector('#summary-app');
@@ -73,7 +63,10 @@
     // otherwise a hidden/older block can consume the metric and leave the visible
     // "latest scan" delta stale.
     nodes.forEach(({def,start}) => {
-      const leaf = findDeltaLeaf(start);
+      // A label in the hero or log must never overwrite a different detail row.
+      const row = start.closest('.s-detail-row');
+      if (!row) return;
+      const leaf = row.querySelector('.s-inline-delta');
       if (!leaf) return;
       const current = Number(latest[def.key]);
       const previous = Number(reference[def.key]);

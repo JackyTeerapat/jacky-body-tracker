@@ -2,7 +2,7 @@
   const S = window.__JACKY_TRACKER__;
   if (!S?.DATA?.length || !window.Chart) return;
 
-  const D = S.DATA
+  const D = (S.DAILY_DATA || S.DATA)
     .filter(x => x?.isoDate)
     .slice()
     .sort((a, b) => String(a.measuredAt || a.isoDate).localeCompare(String(b.measuredAt || b.isoDate)));
@@ -24,10 +24,10 @@
   const shiftDays = (d, n) => new Date(d.getTime() + n * MS);
   const iso = d => d.toISOString().slice(0, 10);
   const avg = values => {
-    const nums = values.map(Number).filter(Number.isFinite);
+    const nums = values.filter(v => v != null && v !== "").map(Number).filter(Number.isFinite);
     return nums.length ? nums.reduce((sum, x) => sum + x, 0) / nums.length : null;
   };
-  const fmt = (v, digits = 1) => Number.isFinite(+v) ? (+v).toFixed(digits) : '—';
+  const fmt = (v, digits = 1) => v != null && Number.isFinite(+v) ? (+v).toFixed(digits) : '—';
   const daysInMonth = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
   const startWeek = d => shiftDays(d, -(d.getUTCDay() === 0 ? 6 : d.getUTCDay() - 1));
 
